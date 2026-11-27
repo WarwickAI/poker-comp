@@ -24,7 +24,7 @@ Don't worry if you're new to programming or AI, there's something here for every
 
 - **Format:** Squad up in teams of any size!
 - **Duration:** Running officially till week 10 of term 1
-- **Prize:** The winning team will receive whatever Sam says they will + eternal WAI glory
+- **Prize:** One pair of AirPods Pro 3 for the winning team + eternal WAI glory (see [Fair play](#fair-play))
 - **Leaderboard:** Live updates on our website throughout the competition
 - **Final Testing:** We'll do thorough testing for final results
 
@@ -44,24 +44,23 @@ Open source contributions are great practice and go an long way on a CV!
 
 ### Using the Template
 
-### Step 1 - Login on our Website
-First, login on our website https://warwick.ai with your GitHub account!  Don't worry if you forget, logging in later won't break anything :)
-
-### Step 2 - Copy the Template
-Next, use this template repository to create you own by pressing `Use this template`<!--:      ⬇️-->
+### Step 1 - Copy the Template
+First, use this template repository to create you own by pressing `Use this template`<!--:      ⬇️-->
 
 <!-- <img width="904" height="72" alt="template" src="https://github.com/user-attachments/assets/b05ccea8-bb53-4eed-ad5a-2de0b3a15b1d" /> -->
 
 This button is in the top right of the page. You will be prompted to give it a name and choose for it to be public/private. These setting are completely up to you and won't affect anything :)
 
-### Step 3 - Enable the WAI GitHub App
-Then, go to https://github.com/apps/warwickai and press install/configure to authorise the app to view your repository.
+### Step 2 - Enable the WAI GitHub App and Sign In
+Then, go to https://github.com/apps/warwickai and press install/configure to authorise the app to view your repository. GitHub then takes you to our website, where you sign in with your GitHub account, and you're entered!
 
 This is what allows us to send your score to the leaderboard!
 
+Working in a team? Add your teammates as collaborators on your repository (Settings → Collaborators), then each of them signs in at https://warwick.ai/account. Your team won't play in tournaments or appear on the leaderboard until at least one of you has signed in, but nothing you've submitted is lost if you sign in late. See [Fair play](#fair-play) for how teams work.
+
 <img width="452" height="170" alt="ghapp" src="https://github.com/user-attachments/assets/952fad17-b664-457f-982b-50cb5e42896a" />
 
-### Step 4 - Installing Dependencies
+### Step 3 - Installing Dependencies
 Open your project's repository in a terminal and install the required dependencies:
 
 ```bash
@@ -243,7 +242,7 @@ Most of the score is for building a stack. A bot which folds every hand can outl
 - **100 points** when you push a bot which passes the tests, which check it returns an action, in time, on 1000 sample states.
 - Every weekly tournament then adds your **tournament score** to your total on the leaderboard.
 - Your points add up from week to week, even when you push a new bot.
-- Each week, your latest bot which passes the tests plays. If your newest push fails the tests, your last one which passed plays instead.
+- Each week, your team's latest bot which passes the tests plays, from whichever of your team's repos you pushed to last. If your newest push fails the tests, your last one which passed plays instead.
 
 ---
 
@@ -288,7 +287,42 @@ To submit your AI, simply push a commit to your repository.
 > [!IMPORTANT]
 > **Your commits should only change `myAI.py`.** Before you push, check that no other file has changed, for example with `git status`. If anything other than `myAI.py` is listed, undo the change with `git restore <file>`, or delete the file if you added it.
 
-Every week at code night, your latest bot which passes the tests will compete against all other submitted bots. Your points add up from week to week, and you can see them on our website! <https://warwick.ai>
+Every week at code night, your team's latest bot which passes the tests will compete against every other team's. Your points add up from week to week, and you can see them on our website! <https://warwick.ai>
+
+---
+
+## Fair play
+
+### Teams
+
+- Your team is everyone who can push to your competition repository: its owner and its collaborators. Each of you signs in once at https://warwick.ai/account with the GitHub account you push with, and only people who have signed in count as part of the team.
+- You can only be on one team in a competition.
+- Points belong to the team, and only the team's latest bot plays each week.
+
+### Managing your team
+
+- **Add a teammate:** in your repository, go to **Settings → Collaborators → Add people** and add their GitHub username. They accept the invitation GitHub emails them, then sign in at https://warwick.ai/account.
+- **Remove a teammate:** in your repository, go to **Settings → Collaborators & teams** and click **Remove** next to them. They leave the team when you next push, or visit https://warwick.ai/account.
+- **Leave someone else's repository:** on GitHub, click your profile picture, then **Settings → Repositories**, and click **Leave** next to it.
+- **Working from a fork with pull requests?** You're only on the team once the owner adds you as a collaborator. https://warwick.ai/account suggests people with commits in your repository who aren't on the team yet.
+- **Join another team:** they invite you, you accept on GitHub, and you choose "Switch" at https://warwick.ai/account. Your old repository, and its points, stay with your old team.
+- **Try a new bot in a new repository:** install the WarwickAI app on it too. It joins your team, and once you push to it, it's what plays.
+- **Go back to an old bot:** push to its repository again. An empty commit is enough (`git commit --allow-empty -m "Play this bot"`), as whatever your team pushed last is what plays.
+- **Rename your account or repository:** nothing changes.
+
+### Team lock
+
+Teams lock at the end of **30 November 2026**, after round 8. After that, nobody can join, leave or switch into an existing team, except someone who was already a collaborator before the lock and just hadn't signed in. New teams can still enter.
+
+### One person, one team
+
+- Nobody on another team may be able to push to your repository. If they can, your team is **on hold**: it doesn't play or rank until they're removed as a collaborator, leave your repository, or switch to your team. https://warwick.ai/account tells you who and why.
+- Every bot plays for its own team. Working with other entries, for example by signalling to each other or giving away chips, is collusion and gets a team disqualified.
+
+### Penalties and prizes
+
+- Breaking these rules can mean a points penalty, results not counting, or disqualification. Disqualified teams are shown at the bottom of the leaderboard.
+- The prize, one pair of AirPods Pro 3, goes to the top team on the leaderboard which is eligible for it, whatever its size.
 
 ---
 
@@ -298,7 +332,11 @@ This is for the organisers. Whenever this template changes, bring every team's r
 
 Each week:
 
-1. **Download every team's bot.** In the website folder, this picks each team's latest submission which passed the tests:
+0. **Check the database.** In the website folder, this lists anything breaking the rules the database can't check itself. Fix any problems before the round, and look at any flags:
+   ```bash
+   npx astro db execute db/check-integrity.ts --remote
+   ```
+1. **Download every team's bot.** In the website folder, this picks each team's latest submission which passed the tests, from any of its repos. Teams nobody has signed in to, teams on hold and disqualified teams are left out:
    ```bash
    PROJECT_ID=poker PICK=latest npx astro db execute db/download-snapshots.ts --remote
    ```
@@ -323,10 +361,12 @@ Each week:
 5. **Record the results.** In the website folder, check with a dry run first, then run it again without `DRY_RUN=1`:
    ```bash
    PROJECT_ID=poker ROUND=1 RESULTS=../poker-comp/round-1.json DRY_RUN=1 \
-     npx astro db execute db/record-tournament.ts --remote
+     npx astro db execute db/record-round.ts --remote
    ```
 
-The leaderboard adds each team's tournament score to their total. Recording a round again replaces it, so a mistake can be fixed by recording the right results. A tournament which was stopped before it finished is only recorded with `FORCE=1`.
+The leaderboard adds each team's tournament score to their total. Recording a round again replaces it, so a mistake can be fixed by recording the right results. A round which was stopped before it finished is only recorded with `FORCE=1`. A team can only play once per round, so recording fails if two of the results are the same team.
+
+**Penalties** are added with the website's `db/add-penalty.ts` (its header explains each kind), and lifted with `db/lift-penalty.ts`, which lists the penalties in force when run without an id. To merge a second repo someone made before signing in into their team, which the integrity check flags, use `db/move-repo.ts`. Run each with `DRY_RUN=1` first.
 
 ---
 
