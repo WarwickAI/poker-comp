@@ -145,6 +145,8 @@ poker run myAI.py examples/raise_by_big_blind_unless_raised.py --seed 123
 poker test 100 myAI.py examples/raise_by_big_blind_unless_raised.py --seed 69
 ```
 
+Without `--seed`, poker picks a random seed and prints it, so any match can be played again with the same cards.
+
 #### 🆚 Comparing versions of your AI
 ```bash
 poker run new=myAI.py old=old/myAI.py examples/default.py
@@ -364,15 +366,17 @@ Each week:
    ```bash
    poker run --snapshots ~/poker-round-1 --hands 5
    ```
-   Then play it, with the round's seed so it can be played again the same way:
+   Then play it:
    ```bash
-   poker run --snapshots ~/poker-round-1 --seed 1 --results round-1.json
+   poker run --snapshots ~/poker-round-1 --results round-1.json
    ```
+   It picks a random seed of its own, which it prints and keeps in `round-1.json`, so that it can be played again the same way. Don't choose a seed for a round with `--seed`: a bot could try seeds, like the round's number or one used before, until one deals it the cards and gives the players the ids it sees, and then know every card.
+
    Every team's bot runs in a Docker container of its own, with no network and no access to your files, and only the game itself runs on your computer. What each bot prints is kept in `bot-logs`, up to 1 MB each. Never add `--no-sandbox` for the teams' bots, as it runs their code on your computer itself.
 
    **Round 8 and the final** average 100 games instead, played without watching, with the round's stack, blinds and bonus. Start straight after downloading, as it takes an hour or two:
    ```bash
-   poker test 100 --snapshots ~/poker-round-8 --stack 1200 --blinds 2/4 --bonus 20 --seed 8 \
+   poker test 100 --snapshots ~/poker-round-8 --stack 1200 --blinds 2/4 --bonus 20 \
      --results round-8.json --replays round-8-games
    ```
    For the final, use `--stack 1800 --blinds 3/6 --bonus 30`. `round-8.json` ranks everyone by their average score, and is recorded like any other round. It also says which game is most like the averages: the averaged winner wins it, and the averaged top five finish as close as they can to their places. Show it at code night with:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -319,7 +320,9 @@ class Sandbox:
         return [(bot.name, bot) for bot in self.bots]
 
     def command(self, container: str, folder: Path, repo: str) -> list[str]:
-        seed = "" if self.seed is None else f"{self.seed}/{repo}"  # Every bot gets its own random numbers, the same each time for a seed
+        # Every bot gets its own random numbers, the same each time for a seed. The container is only given a hash of the seed,
+        # as a bot which knew the seed itself could shuffle the deck just as the engine does, and know every card.
+        seed = "" if self.seed is None else hashlib.sha256(f"{self.seed}/{repo}".encode()).hexdigest()
 
         return [
             self.docker, "run", "--rm", "--interactive", "--pull", "never", "--name", container,

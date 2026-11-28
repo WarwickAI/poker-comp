@@ -8,6 +8,7 @@ import importlib.util
 import json
 import math
 import random
+import secrets
 import sys
 import time
 from dataclasses import dataclass
@@ -655,7 +656,7 @@ def main(argv: list[str] | None = None):
     options.add_argument("--timeout", type=float, metavar="SECONDS", help="how long an AI gets for each action, or 0 for no limit, in place of what the rules say")
 
     seeded = argparse.ArgumentParser(add_help=False, parents=[options])
-    seeded.add_argument("--seed", type=int, help="makes the cards the same every time")
+    seeded.add_argument("--seed", type=int, help="deals the same cards as before with this seed. A new random one is used if left out")
 
     ais_help = f"path to a python file with a myAI function, or NAME=PATH to choose the name it is shown with (at least 2, and more than {TABLE_SIZE} are split between tables)"
 
@@ -692,6 +693,13 @@ def main(argv: list[str] | None = None):
     score_parser.set_defaults(function=score)
 
     args = parser.parse_args(argv)
+
+    if "seed" in args and args.seed is None:
+        # Every match has a seed, so that it can be played again, and a random one, as a bot which could guess the seed
+        # could shuffle the deck just as the engine does, and know every card
+        args.seed = secrets.randbits(63)
+        print(f"Seed {args.seed}, which --seed {args.seed} plays again with the same cards", file=sys.stderr)
+
     args.function(args)
 
 
