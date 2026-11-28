@@ -175,6 +175,9 @@ def load_rules(args: argparse.Namespace) -> Rules:
         if args.stack is not None:
             rules.stack = args.stack
 
+        if args.bonus is not None:
+            rules.bonus = args.bonus
+
         if args.blinds is not None:
             rules.small_blind, rules.big_blind = args.blinds
 
@@ -455,6 +458,7 @@ def main(argv: list[str] | None = None):
     options.add_argument("--rules", metavar="FILE", help="a yaml file of rules to play by, like poker/internals/rules.yaml. It only needs the rules which are different")
     options.add_argument("--hands", type=whole, help="most hands each table plays, or 0 to play until one AI has every chip, in place of what the rules say")
     options.add_argument("--stack", type=positive, help="chips each AI starts with, in place of what the rules say")
+    options.add_argument("--bonus", type=whole, help="the bonus for each place a player finishes above last, in place of what the rules say")
     options.add_argument("--blinds", type=parse_blinds, metavar="SMALL/BIG", help="the blinds at the start, like 10/20, in place of what the rules say")
     options.add_argument("--timeout", type=float, metavar="SECONDS", help="how long an AI gets for each action, or 0 for no limit, in place of what the rules say")
 
