@@ -40,6 +40,7 @@ HOLDS = {"deal": 0.7, "ante": 0.4, "blind": 0.3, "fold": 0.5, "check": 0.5, "cal
 
 GAP = 8  # Pixels between the tables, and round the edge of the window, when it shows more than one
 FOOTER = 40  # With more than one table, the controls are shown once along the bottom of the window, in a strip this tall
+TITLE_BAR = 40  # Room above the window for its title bar, which can't be measured until the window is shown
 
 CONTROLS = "SPACE pause    LEFT / RIGHT step    UP / DOWN speed    N next hand    F fullscreen    R restart    ESC quit"
 
@@ -144,12 +145,21 @@ class PokerWindow(Style):
         # With more than one table, the window starts as big as the screen has room for, and just the size of the grid of tables.
         # raylib can only measure the screen once a window is open, so a hidden one is opened to do it and then closed.
         # The real window is then opened at the right size, because resizing it afterwards draws into only part of it on some screens.
+        # It has to fit in the part of the screen the menu bar, dock or taskbar leave free, as macOS moves a window which doesn't
+        # and raylib then crashes trying to put it back.
         rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
         rl.init_window(WIDTH // 2, HEIGHT // 2, "")
         monitor = rl.get_current_monitor()
-        full_height = rl.get_monitor_height(monitor)
-        screen_width, screen_height = rl.get_monitor_width(monitor), int(full_height * 0.92)  # Leaves room for a title bar and a taskbar
+        monitor_count = rl.ffi.new("int *")
+        monitors = rl.glfw_get_monitors(monitor_count)
+        area = [rl.ffi.new("int *") for _ in range(4)]  # Left at 0 if there's no monitor to ask, so the window opens at its usual size
+
+        if monitor < monitor_count[0]:
+            rl.glfw_get_monitor_workarea(monitors[monitor], *area)
+
+        left, top, screen_width, screen_height = (value[0] for value in area)
         rl.close_window()
+        screen_height -= TITLE_BAR
 
         if screen_width <= 0 or screen_height <= 0:
             return (WIDTH, HEIGHT), None
@@ -157,7 +167,7 @@ class PokerWindow(Style):
         columns, rows, scale = best_grid(count, screen_width - 2 * GAP, screen_height - GAP - FOOTER)
         width = max(columns * int(WIDTH * scale) + (columns + 1) * GAP, WIDTH // 2)
         height = max(rows * int(HEIGHT * scale) + rows * GAP + FOOTER, HEIGHT // 2)
-        return (width, height), ((screen_width - width) // 2, int(full_height * 0.04) + (screen_height - height) // 2)
+        return (width, height), (left + (screen_width - width) // 2, top + TITLE_BAR + (screen_height - height) // 2)
 
     def load_sprites(self, name: str) -> rl.Texture:
         image = rl.load_image(str(Path(__file__).parent / "assets" / name))
