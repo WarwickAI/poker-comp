@@ -3,10 +3,13 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime
+import gzip
 import importlib.util
 import json
+import math
 import random
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -108,7 +111,7 @@ def load_snapshots(folder: str) -> tuple[list[tuple[str, Path]], dict[str, Team]
 
 
 def write_results(path: str, tournament: Tournament, teams: dict[str, Team], seed: int | None):
-    # Writes everyone's result, for the website's db/record-tournament.ts to add to the leaderboard. Players who aren't one
+    # Writes everyone's result, for the website's db/record-round.ts to add to the leaderboard. Players who aren't one
     # of the teams, such as example bots added to make up the numbers, are listed without a repo and aren't recorded.
     complete = tournament.is_over()  # False if it was stopped early, such as by closing the window
 
@@ -132,6 +135,34 @@ def write_results(path: str, tournament: Tournament, teams: dict[str, Team], see
 
     Path(path).write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(f"\nResults written to {path}" + ("" if complete else ", but the tournament was stopped before it finished"))
+
+
+def write_averaged_results(path: str, ranking: list[str], totals: dict[str, dict], teams: dict[str, Team], games: int, seed: int | None, showcase: int | None):
+    # Each player's average over many games, ranked by average score, in the same form as write_results so the website's
+    # db/record-round.ts can record it as one round
+    results = {
+        "playedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "seed": seed,  # Game n used seed + n - 1
+        "complete": True,
+        "games": games,
+        "showcase": showcase,
+        "players": [
+            {
+                "name": name,
+                "repo": teams[name].repo if name in teams else None,
+                "commit": teams[name].commit if name in teams else None,
+                "place": place,
+                "score": round(totals[name]["score"] / games),
+                "peakChips": round(totals[name]["peak"] / games),
+                "averagePlace": round(totals[name]["place"] / games, 2),
+                "wins": totals[name]["wins"],
+            }
+            for place, name in enumerate(ranking, start=1)
+        ],
+    }
+
+    Path(path).write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    print(f"\nAveraged results written to {path}")
 
 
 def parse_blinds(text: str) -> tuple[int, int]:
@@ -245,6 +276,71 @@ def ending(tournament: Tournament) -> list[str]:
     return lines
 
 
+def table_news(tournament: Tournament, rules: Rules, told: dict[int, str], title: str) -> list[tuple]:
+    # What to tell the window once a table has nothing more to play, so it can say why after the table's last hand. told is
+    # what each table has been told already, and is updated.
+    over = tournament.is_over()
+    news_for = []
+
+    for table in tournament.tables:
+        # A table which is down to one player is still in play, as players may be moved to it, so it stays in the window
+        if table.closed:
+            news = "closed"
+        elif over:
+            news = "over"
+        elif not table.in_play():
+            news = "waiting"
+        else:
+            continue
+
+        if told.get(table.number) == news:
+            continue
+
+        told[table.number] = news
+
+        if news == "closed":
+            moved = " and ".join(str(number) for number in table.moved_to)
+            news_for.append(("finish", table.number, "TABLE CLOSED", [f"Everyone here moved to table{'s' if len(table.moved_to) > 1 else ''} {moved}"], False, 4.0))
+        elif news == "over":
+            news_for.append(("finish", table.number, title, ending(tournament), True, None))
+        else:
+            news_for.append(("finish", table.number, "TABLE FINISHED", [f"All {rules.hands} hands have been played here", "Waiting for the other tables"], True, None))
+
+    return news_for
+
+
+def end_title(tournament: Tournament) -> str:
+    return "MATCH OVER" if len(tournament.tables) == 1 else "TOURNAMENT OVER"
+
+
+def seating(tournament: Tournament) -> dict[int, list[str]]:
+    return {table.number: [seat.name for seat in table.match.seats] for table in tournament.tables}
+
+
+def play_recorded(tournament: Tournament, rules: Rules) -> dict:
+    # Plays a whole tournament without watching it, as Tournament.play does, keeping everything the window would have been
+    # sent so that poker replay can show it. Each hand is copied through JSON as it's played, as the replay is saved that way.
+    told: dict[int, str] = {}
+    title = end_title(tournament)
+    game = {"hands": rules.hands, "seating": seating(tournament), "steps": []}
+
+    while not tournament.is_over():
+        table = next(table for table in tournament.tables if tournament.may_deal(table))
+        hand = json.loads(json.dumps(tournament.play_hand(table)))
+        game["steps"].append({"table": table.number, "hand": hand, "news": table_news(tournament, rules, told, title)})
+
+    return game
+
+
+def most_like(games: list[dict[str, dict]], ranking: list[str]) -> int:
+    # The match most like the averages, to show: the averaged winner wins it, and the averaged top five finish as close as
+    # they can to their averaged places. Counts from 0.
+    top = ranking[:5]
+    distance = lambda game: sum(abs(game[name]["place"] - place) for place, name in enumerate(top, start=1))
+    won = [index for index, game in enumerate(games) if game[ranking[0]]["place"] == 1]
+    return min(won or range(len(games)), key=lambda index: distance(games[index]))
+
+
 def load_players(args: argparse.Namespace, rules: Rules) -> tuple[list[tuple[str, AI]], dict[str, Team], Sandbox | None]:
     # The teams from --snapshots, each in a container of its own unless --no-sandbox is given, and any other AIs, which are
     # the organiser's own and run here. Returns the players, which team each is, and the sandbox, to stop when it's over.
@@ -289,42 +385,15 @@ def watch(args: argparse.Namespace, ais: list[tuple[str, AI]], teams: dict[str, 
 
     print(f"Controls: {CONTROLS}")
     tournament = new_tournament(args, ais, rules)
-    title = "MATCH OVER" if len(tournament.tables) == 1 else "TOURNAMENT OVER"
+    title = end_title(tournament)
     window = Window(total_hands=rules.hands, fullscreen=args.fullscreen, sys_path=STARTING_PATH)
     told: dict[int, str] = {}  # What the window has been told about how each table ended
 
     def tell_window():
-        # Lets the window know once a table has nothing more to play, so it can say why after the table's last hand
-        over = tournament.is_over()
+        for command in table_news(tournament, rules, told, title):
+            window.send(*command)
 
-        for table in tournament.tables:
-            # A table which is down to one player is still in play, as players may be moved to it, so it stays in the window
-            if table.closed:
-                news = "closed"
-            elif over:
-                news = "over"
-            elif not table.in_play():
-                news = "waiting"
-            else:
-                continue
-
-            if told.get(table.number) == news:
-                continue
-
-            told[table.number] = news
-
-            if news == "closed":
-                moved = " and ".join(str(number) for number in table.moved_to)
-                window.send("finish", table.number, "TABLE CLOSED", [f"Everyone here moved to table{'s' if len(table.moved_to) > 1 else ''} {moved}"], False, 4.0)
-            elif news == "over":
-                window.send("finish", table.number, title, ending(tournament), True, None)
-            else:
-                window.send("finish", table.number, "TABLE FINISHED", [f"All {rules.hands} hands have been played here", "Waiting for the other tables"], True, None)
-
-    def seating() -> dict[int, list[str]]:
-        return {table.number: [seat.name for seat in table.match.seats] for table in tournament.tables}
-
-    window.start(seating())
+    window.start(seating(tournament))
     waiting: list[int] = []  # Tables which are ready for their next hand, in the order they asked
 
     def deal_to_waiting():
@@ -368,7 +437,7 @@ def watch(args: argparse.Namespace, ais: list[tuple[str, AI]], teams: dict[str, 
                 tournament = new_tournament(args, ais, rules)
                 told = {}
                 waiting = []
-                window.start(seating())
+                window.start(seating(tournament))
 
     except KeyboardInterrupt:
         print()  # Ctrl+C stops the window, and the results so far are still printed
@@ -384,51 +453,159 @@ def watch(args: argparse.Namespace, ais: list[tuple[str, AI]], teams: dict[str, 
 
 def test(args: argparse.Namespace):
     rules = load_rules(args)
-    ais, _, sandbox = load_players(args, rules)
+    ais, teams, sandbox = load_players(args, rules)
 
     try:
-        play_matches(args, ais, rules)
+        play_matches(args, ais, rules, teams)
     finally:
         if sandbox:
             sandbox.stop()
 
 
-def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]], rules: Rules):
+def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]], rules: Rules, teams: dict[str, Team]):
+    # Plays many matches without watching, with the seats shuffled every match, and prints everyone's averages. --results
+    # writes them for the website, as one round, and --replays keeps every match to show with poker replay.
     rng = random.Random(args.seed)
+    games: list[dict[str, dict]] = []  # Each match's result for every AI, by name
+    replays = Path(args.replays) if args.replays else None
+    digits = len(str(args.matches))
 
-    chips = {name: 0 for name, _ in ais}
-    wins = {name: 0.0 for name, _ in ais}
-    places = {name: 0 for name, _ in ais}
-    errors = {name: 0 for name, _ in ais}
+    if replays:
+        replays.mkdir(parents=True, exist_ok=True)
 
-    for number in range(args.matches):
-        seed = None if args.seed is None else args.seed + number
+    started = time.monotonic()
 
-        if seed is not None:
-            random.seed(seed)
+    try:
+        for number in range(args.matches):
+            seed = None if args.seed is None else args.seed + number
 
-        tournament = Tournament(ais=rng.sample(ais, len(ais)), rules=rules, seed=seed)  # Seats are shuffled every match
-        tournament.play()
+            if seed is not None:
+                random.seed(seed)
 
-        standings = tournament.standings()
-        leaders = [result for result in standings if result.stack == standings[0].stack]
+            tournament = Tournament(ais=rng.sample(ais, len(ais)), rules=rules, seed=seed)  # Seats are shuffled every match
 
-        for result in standings:
-            chips[result.name] += result.stack
-            places[result.name] += result.place
-            errors[result.name] += result.errors
+            if replays:
+                game = play_recorded(tournament, rules)
+                (replays / f"game-{number + 1:0{digits}}.json.gz").write_bytes(gzip.compress(json.dumps({**game, "seed": seed}).encode("utf-8")))
+            else:
+                tournament.play()
 
-        for result in leaders:
-            wins[result.name] += 1 / len(leaders)
+            standings = tournament.standings()
+            leaders = sum(1 for result in standings if result.stack == standings[0].stack)  # Who shares the win if the hands run out
 
-    width = max(len(name) for name in chips)
+            # Added all at once, so that stopping with Ctrl+C never counts part of a match
+            games.append({
+                result.name: {"score": result.score, "peak": result.peak, "chips": result.stack, "place": result.place, "errors": result.errors, "wins": 1 / leaders if result.stack == standings[0].stack else 0.0}
+                for result in standings
+            })
+
+            if args.results or replays:
+                left = (time.monotonic() - started) / len(games) * (args.matches - len(games))
+                print(f"Match {number + 1} of {args.matches}: {standings[0].name} won" + (f", about {math.ceil(left / 60)} min left" if left else ""), flush=True)
+
+    except KeyboardInterrupt:
+        # Ctrl+C keeps the matches already played, e.g. if a round is running late
+        print(f"\nStopped after {len(games)} matches, so the averages are over those")
+
+    played = len(games)
+
+    if not played:
+        return
+
+    totals = {name: {key: sum(game[name][key] for game in games) for key in games[0][name]} for name, _ in ais}
+
+    # Best average score first, which is what the competition counts, then best average place
+    ranking = sorted(totals, key=lambda name: (-totals[name]["score"], totals[name]["place"]))
+    width = max(len(name) for name in totals)
     tables = -(-len(ais) // TABLE_SIZE)
     length = (f"of up to {rules.hands} hands" + (" a table" if tables > 1 else "")) if rules.hands else "played until one AI has every chip"
-    print(f"{args.matches} matches {length}" + (f", starting on {tables} tables" if tables > 1 else ""))
-    print(f"{'AI':<{width}}  {'Won':>6}  {'Avg chips':>9}  {'Avg place':>9}  {'Bad actions':>11}")
+    print(f"{played} matches {length}" + (f", starting on {tables} tables" if tables > 1 else ""))
+    print(f"{'AI':<{width}}  {'Avg score':>9}  {'Won':>6}  {'Avg chips':>9}  {'Avg place':>9}  {'Bad actions':>11}")
 
-    for name in sorted(chips, key=lambda name: (wins[name], chips[name]), reverse=True):  # Best win rate first, then most chips
-        print(f"{name:<{width}}  {wins[name] / args.matches:>6.1%}  {chips[name] / args.matches:>9.1f}  {places[name] / args.matches:>9.2f}  {errors[name]:>11}")
+    for name in ranking:
+        total = totals[name]
+        print(f"{name:<{width}}  {total['score'] / played:>9.1f}  {total['wins'] / played:>6.1%}  {total['chips'] / played:>9.1f}  {total['place'] / played:>9.2f}  {total['errors']:>11}")
+
+    showcase = most_like(games, ranking) if replays else None
+
+    if showcase is not None:
+        print(f"\nThe match most like the averages is match {showcase + 1}. Show it with:")
+        print(f"  poker replay {replays / f'game-{showcase + 1:0{digits}}.json.gz'}")
+
+    if args.results:
+        write_averaged_results(args.results, ranking, totals, teams, played, args.seed, None if showcase is None else showcase + 1)
+
+
+def replay(args: argparse.Namespace):
+    # Shows a match kept by poker test --replays, exactly as it was played. The tables play hand for hand, as in poker run.
+    from .render import CONTROLS
+    from .window import Window
+
+    try:
+        game = json.loads(gzip.decompress(Path(args.file).read_bytes()))
+        tables = {int(number): names for number, names in game["seating"].items()}  # JSON keeps the table numbers as text
+        total_hands, steps = game["hands"], game["steps"]
+    except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise SystemExit(f"poker: {args.file} isn't a whole match kept by poker test --replays ({type(e).__name__}: {e})")
+
+    print(f"Controls: {CONTROLS}")
+    window = Window(total_hands=total_hands, fullscreen=args.fullscreen, sys_path=STARTING_PATH)
+
+    def start() -> dict[int, list[dict]]:
+        window.start(tables)
+        return {number: [step for step in steps if step["table"] == number] for number in tables}
+
+    left = start()  # Each table's hands still to show
+    waiting: list[int] = []
+
+    def show_waiting():
+        # A table's next hand is shown once every other table has shown the hand before it, as when it was played
+        shown = True
+
+        while shown:
+            shown = False
+            next_hands = [steps[0]["hand"]["number"] for steps in left.values() if steps]
+
+            for number in list(waiting):
+                steps = left[number]
+
+                if not steps:
+                    waiting.remove(number)
+                elif steps[0]["hand"]["number"] == min(next_hands):
+                    waiting.remove(number)
+                    step = steps.pop(0)
+                    window.send("hand", number, step["hand"])
+
+                    for command in step["news"]:
+                        window.send(*command)
+
+                    shown = True
+                    break
+
+    try:
+        while window.open:
+            event = window.next_event()
+
+            if event is None:
+                continue
+
+            number, message = event
+
+            if message == "need":
+                if number not in waiting:
+                    waiting.append(number)
+
+                show_waiting()
+
+            elif message == "restart":
+                left = start()
+                waiting = []
+
+    except KeyboardInterrupt:
+        print()
+
+    finally:
+        window.close()
 
 
 def score(args: argparse.Namespace):
@@ -478,14 +655,21 @@ def main(argv: list[str] | None = None):
 
     run_parser = commands.add_parser("run", parents=[seeded, snapshots], help="play a match and watch it, with every table in one window")
     run_parser.add_argument("ais", nargs="*", metavar="AI", help=ais_help)
-    run_parser.add_argument("--results", metavar="FILE", help="write everyone's result to this file, for the website's db/record-tournament.ts")
+    run_parser.add_argument("--results", metavar="FILE", help="write everyone's result to this file, for the website's db/record-round.ts")
     run_parser.add_argument("--fullscreen", action="store_true", help="start with the window filling the screen")
     run_parser.set_defaults(function=run)
 
     test_parser = commands.add_parser("test", parents=[seeded, snapshots], help="play many matches without watching and print the results")
     test_parser.add_argument("matches", type=positive, help="how many matches to play")
     test_parser.add_argument("ais", nargs="*", metavar="AI", help=ais_help)
+    test_parser.add_argument("--results", metavar="FILE", help="write everyone's averages to this file, for the website's db/record-round.ts to record as one round")
+    test_parser.add_argument("--replays", metavar="FOLDER", help="keep every match in this folder to show with poker replay, and say which is most like the averages")
     test_parser.set_defaults(function=test)
+
+    replay_parser = commands.add_parser("replay", help="show a match kept by poker test --replays")
+    replay_parser.add_argument("file", metavar="FILE", help="a match from the --replays folder, like game-037.json.gz")
+    replay_parser.add_argument("--fullscreen", action="store_true", help="start with the window filling the screen")
+    replay_parser.set_defaults(function=replay)
 
     score_parser = commands.add_parser("score", help="score an AI as the competition does when you push, and write the score to a file")
     score_parser.add_argument("ai", nargs="?", default="myAI.py", metavar="AI", help="path to a python file with a myAI function (myAI.py if left out)")
