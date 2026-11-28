@@ -136,7 +136,7 @@ With more than one table, each key works on every table at once, and the keys ar
 poker test 100 myAI.py examples/call.py examples/raise_by_big_blind_unless_raised.py examples/default.py
 ```
 
-This plays 100 matches without showing them, and prints how each AI did.
+This plays 100 matches without showing them, and prints how each AI did, best average score first.
 
 #### 🎲 Deterministic testing
 ```bash
@@ -244,6 +244,15 @@ Most of the score is for building a stack. A bot which folds every hand can outl
 - Your points add up from week to week, even when you push a new bot.
 - Each week, your team's latest bot which passes the tests plays, from whichever of your team's repos you pushed to last. If your newest push fails the tests, your last one which passed plays instead.
 
+### The Last Two Rounds
+
+Round 8 (Monday 30 November) and the final (Tuesday 8 December) count for much more, and luck counts for much less:
+
+- Your bot plays **100 games** instead of one, against the same field, with the cards and seats different every time. Your tournament score for the round is your **average** over all 100.
+- Each game is scored just as above, with more chips: round 8 starts everyone on 1,200 chips with blinds of 2/4 and a bonus of 20 a place, and the final on 1,800 with blinds of 3/6 and 30 a place. That's two and three times round 7, so the game plays the same, only bigger.
+- That makes round 8 worth about 20% of all the points in the competition, and the final about 30%. Together they count about as much as all seven rounds before them.
+- Bots are downloaded at 3pm on the day of each round.
+
 ---
 
 ## 🧠 Writing Your AI
@@ -345,10 +354,11 @@ Each week:
    mv snapshots/poker ~/poker-round-1
    ```
    If `~/poker-round-1` already exists, e.g. from downloading again, move or delete it first. Otherwise `mv` puts the new bots inside it, as `~/poker-round-1/poker`, and the tournament still plays the old ones.
-3. **Check the bots and build the sandbox.** In the WarwickAI/competitions folder, with Docker running, this runs every team's tests again in a locked-down container of its own, and builds the `wai-results` image the tournament uses:
+3. **Build the sandbox.** In the WarwickAI/competitions folder, with Docker running, this builds the `wai-results` image the tournament runs every bot in. It asks about any packages teams declared that the image doesn't have: say yes to the ones their bots import:
    ```bash
-   STUDENT_FILES="myAI.py" ./results/run.sh ~/poker-round-1 ../poker-comp
+   BUILD_ONLY=1 ./results/run.sh ~/poker-round-1 ../poker-comp
    ```
+   With `STUDENT_FILES="myAI.py"` in place of `BUILD_ONLY=1`, `run.sh` also runs every team's tests again, one after another, which takes about half an hour. That's for final results, where it catches faked CI scores. The tournament doesn't use it.
 4. **Play the tournament.** In this folder, with Docker running, first try a few hands, which should say that every bot is ready:
    ```bash
    poker run --snapshots ~/poker-round-1 --hands 5
@@ -358,6 +368,16 @@ Each week:
    poker run --snapshots ~/poker-round-1 --seed 1 --results round-1.json
    ```
    Every team's bot runs in a Docker container of its own, with no network and no access to your files, and only the game itself runs on your computer. What each bot prints is kept in `bot-logs`, up to 1 MB each. Never add `--no-sandbox` for the teams' bots, as it runs their code on your computer itself.
+
+   **Round 8 and the final** average 100 games instead, played without watching, with the round's stack, blinds and bonus. Start straight after downloading, as it takes an hour or two:
+   ```bash
+   poker test 100 --snapshots ~/poker-round-8 --stack 1200 --blinds 2/4 --bonus 20 --seed 8 \
+     --results round-8.json --replays round-8-games
+   ```
+   For the final, use `--stack 1800 --blinds 3/6 --bonus 30`. `round-8.json` ranks everyone by their average score, and is recorded like any other round. It also says which game is most like the averages: the averaged winner wins it, and the averaged top five finish as close as they can to their places. Show it at code night with:
+   ```bash
+   poker replay round-8-games/game-037.json.gz --fullscreen
+   ```
 5. **Record the results.** In the website folder, check with a dry run first, then run it again without `DRY_RUN=1`:
    ```bash
    PROJECT_ID=poker ROUND=1 RESULTS=../poker-comp/round-1.json DRY_RUN=1 \
