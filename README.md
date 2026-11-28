@@ -117,7 +117,7 @@ With fewer than 10 big blinds, waiting lets the blinds eat a stack, so these fou
 poker run myAI.py examples/call.py examples/default.py
 ```
 
-This opens a window and plays a match in it, showing everyone's cards, the bets and what each AI does. The window can be resized, and adding `--fullscreen` starts it filling the screen. With more than one table, the tables are tiled in a grid in the window, each as big as will fit, and the grid is laid out again to fill the window whenever a table closes or the window changes size.
+This opens a window and plays a match in it, showing everyone's cards, the bets and what each AI does. The window can be resized, and adding `--fullscreen` starts it filling the screen. With more than one table, the tables are tiled in a grid in the window, each as big as will fit, with everyone's chips listed down the right and who has gone out most recently. The grid is laid out again to fill the window whenever a table closes or the window changes size.
 
 | Key | What it does |
 |---|---|
@@ -125,11 +125,12 @@ This opens a window and plays a match in it, showing everyone's cards, the bets 
 | `LEFT` / `RIGHT` | Step backwards and forwards |
 | `UP` / `DOWN` | Speed up and slow down |
 | `N` | Skip to the next hand |
+| `1`–`9` | With more than one table, show that table on its own, with everything that happens at it. `0`, or its number again, shows them all |
 | `F` | Switch between a window and fullscreen |
 | `R` | Restart the match |
 | `ESC` | Quit |
 
-With more than one table, each key works on every table at once, and the keys are listed along the bottom of the window.
+With more than one table, the other keys work on every table at once, and the keys are listed along the bottom of the window.
 
 #### ⚡ Run headless tests
 ```bash
