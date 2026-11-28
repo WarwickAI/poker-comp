@@ -551,11 +551,14 @@ def replay(args: argparse.Namespace):
     print(f"Controls: {CONTROLS}")
     window = Window(total_hands=total_hands, fullscreen=args.fullscreen, sys_path=STARTING_PATH)
 
-    def start() -> dict[int, list[dict]]:
+    def start() -> tuple[dict[int, list[int]], list[tuple[int, tuple]]]:
+        # Each table's hands still to show, by their place in the match, and what the tables are told about how they ended, with
+        # the place of the hand after which it was found out
         window.start(tables)
-        return {number: [step for step in steps if step["table"] == number] for number in tables}
+        left = {number: [index for index, step in enumerate(steps) if step["table"] == number] for number in tables}
+        return left, [(index, tuple(command)) for index, step in enumerate(steps) for command in step["news"]]
 
-    left = start()  # Each table's hands still to show
+    left, news = start()
     waiting: list[int] = []
 
     def show_waiting():
@@ -564,23 +567,35 @@ def replay(args: argparse.Namespace):
 
         while shown:
             shown = False
-            next_hands = [steps[0]["hand"]["number"] for steps in left.values() if steps]
+            next_hands = [steps[indexes[0]]["hand"]["number"] for indexes in left.values() if indexes]
 
             for number in list(waiting):
-                steps = left[number]
-
-                if not steps:
+                if not left[number]:
                     waiting.remove(number)
-                elif steps[0]["hand"]["number"] == min(next_hands):
+                elif steps[left[number][0]]["hand"]["number"] == min(next_hands):
                     waiting.remove(number)
-                    step = steps.pop(0)
-                    window.send("hand", number, step["hand"])
-
-                    for command in step["news"]:
-                        window.send(*command)
-
+                    window.send("hand", number, steps[left[number].pop(0)]["hand"])
                     shown = True
                     break
+
+        tell()
+
+    def tell():
+        # The tables can ask for their hands in a different order to the one they were played in, so a table is only told how it
+        # ended once the hand after which that was found out has been shown, and so have all its own hands from before then.
+        # Otherwise it could be told it has closed with a hand still to show, which it would then never ask for.
+        unsent = {index for indexes in left.values() for index in indexes}
+        held: set[int] = set()  # Tables with news still to come, which keeps what each is told in order
+
+        for item in list(news):
+            index, command = item
+            table = command[1]
+
+            if table in held or index in unsent or (left.get(table) and left[table][0] < index):
+                held.add(table)
+            else:
+                news.remove(item)
+                window.send(*command)
 
     try:
         while window.open:
@@ -598,7 +613,7 @@ def replay(args: argparse.Namespace):
                 show_waiting()
 
             elif message == "restart":
-                left = start()
+                left, news = start()
                 waiting = []
 
     except KeyboardInterrupt:
