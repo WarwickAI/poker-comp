@@ -374,10 +374,10 @@ Each week:
 
    Every team's bot runs in a Docker container of its own, with no network and no access to your files, and only the game itself runs on your computer. What each bot prints is kept in `bot-logs`, up to 1 MB each. Never add `--no-sandbox` for the teams' bots, as it runs their code on your computer itself.
 
-   **Round 8 and the final** average 100 games instead, played without watching, with the round's stack, blinds and bonus. Start straight after downloading, as it takes an hour or two:
+   **Round 8 and the final** average many games instead, played without watching, with the round's stack, blinds and bonus. One game at a time, round 8's 100 games took about 3 hours, so `--workers` plays several at once, each with its own copy of every bot. Each uses about two cores, so on a 12-core Mac about 5 is right, with Docker allowed all the cores in its settings. Start straight after downloading:
    ```bash
    poker test 100 --snapshots ~/poker-round-8 --stack 1200 --blinds 2/4 --bonus 20 \
-     --multiply 2.5 --results round-8.json --replays round-8-games
+     --multiply 2.5 --workers 5 --results round-8.json --replays round-8-games
    ```
    For the final, use `--stack 1800 --blinds 3/6 --bonus 30`. `round-8.json` ranks everyone by their average score, gives each the average times 2.5 as their score, and is recorded like any other round. It also says which game is most like the averages: the one in which the most of the averaged top places finish in exactly those places. Show it at code night with:
    ```bash

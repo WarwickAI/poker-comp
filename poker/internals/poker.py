@@ -7,6 +7,8 @@ import gzip
 import importlib.util
 import json
 import math
+import multiprocessing
+import queue
 import random
 import secrets
 import sys
@@ -456,6 +458,12 @@ def watch(args: argparse.Namespace, ais: list[tuple[str, AI]], teams: dict[str, 
 
 def test(args: argparse.Namespace):
     rules = load_rules(args)
+
+    if args.workers > 1:
+        # Each worker loads every bot for itself, so here only which team is which is needed
+        play_matches(args, None, rules, load_snapshots(args.snapshots)[1] if args.snapshots else {})
+        return
+
     ais, teams, sandbox = load_players(args, rules)
 
     try:
@@ -465,46 +473,89 @@ def test(args: argparse.Namespace):
             sandbox.stop()
 
 
-def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]], rules: Rules, teams: dict[str, Team]):
+def play_match(args: argparse.Namespace, ais: list[tuple[str, AI]], rules: Rules, number: int) -> tuple[dict[str, dict], str]:
+    # One match of poker test, counting from 0, and who won it. Its seed deals the cards and draws the seats, so it's the same
+    # match whichever worker plays it.
+    seed = args.seed + number
+    random.seed(seed)  # For AIs which use the random module
+    tournament = Tournament(ais=random.Random(seed).sample(sorted(ais, key=lambda ai: ai[0]), len(ais)), rules=rules, seed=seed)
+
+    if args.replays:
+        game = play_recorded(tournament, rules)
+        (Path(args.replays) / f"game-{number + 1:0{len(str(args.matches))}}.json.gz").write_bytes(gzip.compress(json.dumps({**game, "seed": seed}).encode("utf-8")))
+    else:
+        tournament.play()
+
+    standings = tournament.standings()
+    leaders = sum(1 for result in standings if result.stack == standings[0].stack)  # Who shares the win if the hands run out
+    return {
+        result.name: {"score": result.score, "peak": result.peak, "chips": result.stack, "place": result.place, "errors": result.errors, "wins": 1 / leaders if result.stack == standings[0].stack else 0.0}
+        for result in standings
+    }, standings[0].name
+
+
+def play_share(args: argparse.Namespace, worker: int, results: multiprocessing.Queue):
+    # A worker for --workers, in a process of its own: it loads every bot itself, with logs of its own, and plays every
+    # --workers'th match, starting from match worker
+    args.logs = str(Path(args.logs) / f"worker-{worker + 1}")
+    rules = load_rules(args)
+    ais, _, sandbox = load_players(args, rules)
+
+    try:
+        for number in range(worker, args.matches, args.workers):
+            results.put((number, *play_match(args, ais, rules, number)))
+    except KeyboardInterrupt:
+        pass  # Ctrl+C reaches every worker as well as the main process, which keeps the matches already played
+    finally:
+        if sandbox:
+            sandbox.stop()
+
+
+def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]] | None, rules: Rules, teams: dict[str, Team]):
     # Plays many matches without watching, with the seats shuffled every match, and prints everyone's averages. --results
-    # writes them for the website, as one round, and --replays keeps every match to show with poker replay.
-    rng = random.Random(args.seed)
-    games: list[dict[str, dict]] = []  # Each match's result for every AI, by name
-    replays = Path(args.replays) if args.replays else None
+    # writes them for the website, as one round, and --replays keeps every match to show with poker replay. With --workers,
+    # that many play at once, which ais is None for, as each worker has bots of its own.
+    games: dict[int, dict[str, dict]] = {}  # Each match's result for every AI, by name, by the match's number
     digits = len(str(args.matches))
 
-    if replays:
-        replays.mkdir(parents=True, exist_ok=True)
+    if args.replays:
+        Path(args.replays).mkdir(parents=True, exist_ok=True)
 
     started = time.monotonic()
 
+    def played_one(number: int, result: dict[str, dict], winner: str):
+        games[number] = result  # All at once, so that stopping with Ctrl+C never counts part of a match
+
+        if args.results or args.replays:
+            left = (time.monotonic() - started) / len(games) * (args.matches - len(games))
+            print(f"Match {number + 1} of {args.matches}: {winner} won" + (f", about {math.ceil(left / 60)} min left" if left else ""), flush=True)
+
     try:
-        for number in range(args.matches):
-            seed = None if args.seed is None else args.seed + number
+        if ais is not None:
+            for number in range(args.matches):
+                played_one(number, *play_match(args, ais, rules, number))
+        else:
+            context = multiprocessing.get_context("spawn")
+            finished = context.Queue()
+            workers = [context.Process(target=play_share, args=(args, worker, finished), daemon=True) for worker in range(args.workers)]
 
-            if seed is not None:
-                random.seed(seed)
+            for worker in workers:
+                worker.start()
 
-            tournament = Tournament(ais=rng.sample(ais, len(ais)), rules=rules, seed=seed)  # Seats are shuffled every match
+            try:
+                while len(games) < args.matches:
+                    try:
+                        played_one(*finished.get(timeout=1))
+                    except queue.Empty:
+                        if not any(worker.is_alive() for worker in workers) and finished.empty():
+                            print(f"\npoker: the workers stopped after {len(games)} matches, so the averages are over those", file=sys.stderr)
+                            break
+            finally:
+                for worker in workers:
+                    worker.join(timeout=30)  # Each stops its bots' containers
 
-            if replays:
-                game = play_recorded(tournament, rules)
-                (replays / f"game-{number + 1:0{digits}}.json.gz").write_bytes(gzip.compress(json.dumps({**game, "seed": seed}).encode("utf-8")))
-            else:
-                tournament.play()
-
-            standings = tournament.standings()
-            leaders = sum(1 for result in standings if result.stack == standings[0].stack)  # Who shares the win if the hands run out
-
-            # Added all at once, so that stopping with Ctrl+C never counts part of a match
-            games.append({
-                result.name: {"score": result.score, "peak": result.peak, "chips": result.stack, "place": result.place, "errors": result.errors, "wins": 1 / leaders if result.stack == standings[0].stack else 0.0}
-                for result in standings
-            })
-
-            if args.results or replays:
-                left = (time.monotonic() - started) / len(games) * (args.matches - len(games))
-                print(f"Match {number + 1} of {args.matches}: {standings[0].name} won" + (f", about {math.ceil(left / 60)} min left" if left else ""), flush=True)
+                    if worker.is_alive():
+                        worker.terminate()
 
     except KeyboardInterrupt:
         # Ctrl+C keeps the matches already played, e.g. if a round is running late
@@ -515,12 +566,14 @@ def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]], rules: Rul
     if not played:
         return
 
-    totals = {name: {key: sum(game[name][key] for game in games) for key in games[0][name]} for name, _ in ais}
+    numbers = sorted(games)
+    results = [games[number] for number in numbers]
+    totals = {name: {key: sum(game[name][key] for game in results) for key in results[0][name]} for name in results[0]}
 
     # Best average score first, which is what the competition counts, then best average place
     ranking = sorted(totals, key=lambda name: (-totals[name]["score"], totals[name]["place"]))
     width = max(len(name) for name in totals)
-    tables = -(-len(ais) // TABLE_SIZE)
+    tables = -(-len(totals) // TABLE_SIZE)
     length = (f"of up to {rules.hands} hands" + (" a table" if tables > 1 else "")) if rules.hands else "played until one AI has every chip"
     print(f"{played} matches {length}" + (f", starting on {tables} tables" if tables > 1 else ""))
     print(f"{'AI':<{width}}  {'Avg score':>9}  {'Won':>6}  {'Avg chips':>9}  {'Avg place':>9}  {'Bad actions':>11}")
@@ -529,11 +582,11 @@ def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]], rules: Rul
         total = totals[name]
         print(f"{name:<{width}}  {total['score'] / played:>9.1f}  {total['wins'] / played:>6.1%}  {total['chips'] / played:>9.1f}  {total['place'] / played:>9.2f}  {total['errors']:>11}")
 
-    showcase = most_like(games, ranking) if replays else None
+    showcase = numbers[most_like(results, ranking)] if args.replays else None
 
     if showcase is not None:
         print(f"\nThe match most like the averages is match {showcase + 1}. Show it with:")
-        print(f"  poker replay {replays / f'game-{showcase + 1:0{digits}}.json.gz'}")
+        print(f"  poker replay {Path(args.replays) / f'game-{showcase + 1:0{digits}}.json.gz'}")
 
     if args.results:
         write_averaged_results(args.results, ranking, totals, teams, played, args.seed, None if showcase is None else showcase + 1, args.multiply)
@@ -682,6 +735,7 @@ def main(argv: list[str] | None = None):
     test_parser.add_argument("ais", nargs="*", metavar="AI", help=ais_help)
     test_parser.add_argument("--results", metavar="FILE", help="write everyone's averages to this file, for the website's db/record-round.ts to record as one round")
     test_parser.add_argument("--replays", metavar="FOLDER", help="keep every match in this folder to show with poker replay, and say which is most like the averages")
+    test_parser.add_argument("--workers", type=positive, default=1, metavar="N", help="play this many matches at once, each with its own copy of every bot, to use more of the computer")
     test_parser.add_argument("--multiply", type=float, default=1.0, metavar="N", help="multiply everyone's average by this in --results, as the last two rounds do")
     test_parser.set_defaults(function=test)
 
