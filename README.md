@@ -379,7 +379,7 @@ Each week:
    poker test 100 --snapshots ~/poker-round-8 --stack 1200 --blinds 2/4 --bonus 20 \
      --multiply 2.5 --results round-8.json --replays round-8-games
    ```
-   For the final, use `--stack 1800 --blinds 3/6 --bonus 30`. `round-8.json` ranks everyone by their average score, gives each the average times 2.5 as their score, and is recorded like any other round. It also says which game is most like the averages: the averaged winner wins it, and the averaged top five finish as close as they can to their places. Show it at code night with:
+   For the final, use `--stack 1800 --blinds 3/6 --bonus 30`. `round-8.json` ranks everyone by their average score, gives each the average times 2.5 as their score, and is recorded like any other round. It also says which game is most like the averages: the one in which the most of the averaged top places finish in exactly those places. Show it at code night with:
    ```bash
    poker replay round-8-games/game-037.json.gz --fullscreen
    ```

@@ -337,12 +337,11 @@ def play_recorded(tournament: Tournament, rules: Rules) -> dict:
 
 
 def most_like(games: list[dict[str, dict]], ranking: list[str]) -> int:
-    # The match most like the averages, to show: the averaged winner wins it, and the averaged top five finish as close as
-    # they can to their averaged places. Counts from 0.
-    top = ranking[:5]
-    distance = lambda game: sum(abs(game[name]["place"] - place) for place, name in enumerate(top, start=1))
-    won = [index for index, game in enumerate(games) if game[ranking[0]]["place"] == 1]
-    return min(won or range(len(games)), key=lambda index: distance(games[index]))
+    # The match most like the averages, to show: the one in which the most of the averaged top places finish in exactly those
+    # places, and of those, the one whose places are closest to the averages. Counts from 0.
+    matching = lambda game: next((count for count, name in enumerate(ranking) if game[name]["place"] != count + 1), len(ranking))
+    distance = lambda game: sum(abs(game[name]["place"] - place) for place, name in enumerate(ranking, start=1))
+    return min(range(len(games)), key=lambda index: (-matching(games[index]), distance(games[index])))
 
 
 def load_players(args: argparse.Namespace, rules: Rules) -> tuple[list[tuple[str, AI]], dict[str, Team], Sandbox | None]:
