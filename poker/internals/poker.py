@@ -138,14 +138,16 @@ def write_results(path: str, tournament: Tournament, teams: dict[str, Team], see
     print(f"\nResults written to {path}" + ("" if complete else ", but the tournament was stopped before it finished"))
 
 
-def write_averaged_results(path: str, ranking: list[str], totals: dict[str, dict], teams: dict[str, Team], games: int, seed: int | None, showcase: int | None):
+def write_averaged_results(path: str, ranking: list[str], totals: dict[str, dict], teams: dict[str, Team], games: int, seed: int | None, showcase: int | None, multiply: float):
     # Each player's average over many games, ranked by average score, in the same form as write_results so the website's
-    # db/record-round.ts can record it as one round
+    # db/record-round.ts can record it as one round. The score is the average times multiply, as averaging pulls everyone's
+    # scores together, which takes away from how much the round can change the leaderboard.
     results = {
         "playedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "seed": seed,  # Game n used seed + n - 1
         "complete": True,
         "games": games,
+        "multiply": multiply,
         "showcase": showcase,
         "players": [
             {
@@ -153,7 +155,8 @@ def write_averaged_results(path: str, ranking: list[str], totals: dict[str, dict
                 "repo": teams[name].repo if name in teams else None,
                 "commit": teams[name].commit if name in teams else None,
                 "place": place,
-                "score": round(totals[name]["score"] / games),
+                "score": round(totals[name]["score"] / games * multiply),
+                "averageScore": round(totals[name]["score"] / games),
                 "peakChips": round(totals[name]["peak"] / games),
                 "averagePlace": round(totals[name]["place"] / games, 2),
                 "wins": totals[name]["wins"],
@@ -534,7 +537,7 @@ def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]], rules: Rul
         print(f"  poker replay {replays / f'game-{showcase + 1:0{digits}}.json.gz'}")
 
     if args.results:
-        write_averaged_results(args.results, ranking, totals, teams, played, args.seed, None if showcase is None else showcase + 1)
+        write_averaged_results(args.results, ranking, totals, teams, played, args.seed, None if showcase is None else showcase + 1, args.multiply)
 
 
 def replay(args: argparse.Namespace):
@@ -680,6 +683,7 @@ def main(argv: list[str] | None = None):
     test_parser.add_argument("ais", nargs="*", metavar="AI", help=ais_help)
     test_parser.add_argument("--results", metavar="FILE", help="write everyone's averages to this file, for the website's db/record-round.ts to record as one round")
     test_parser.add_argument("--replays", metavar="FOLDER", help="keep every match in this folder to show with poker replay, and say which is most like the averages")
+    test_parser.add_argument("--multiply", type=float, default=1.0, metavar="N", help="multiply everyone's average by this in --results, as the last two rounds do")
     test_parser.set_defaults(function=test)
 
     replay_parser = commands.add_parser("replay", help="show a match kept by poker test --replays")

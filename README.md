@@ -251,9 +251,9 @@ Most of the score is for building a stack. A bot which folds every hand can outl
 
 Round 8 (Monday 30 November) and the final (Tuesday 8 December) count for much more, and luck counts for much less:
 
-- Your bot plays **100 games** instead of one, against the same field, with the cards and seats different every time. Your tournament score for the round is your **average** over all 100.
+- Your bot plays **100 games** instead of one, against the same field, with the cards and seats different every time. Your tournament score for the round is your **average** over all 100, **multiplied by 2.5**.
 - Each game is scored just as above, with more chips: round 8 starts everyone on 1,200 chips with blinds of 2/4 and a bonus of 20 a place, and the final on 1,800 with blinds of 3/6 and 30 a place. That's two and three times round 7, so the game plays the same, only bigger.
-- That makes round 8 worth about 20% of all the points in the competition, and the final about 30%. Together they count about as much as all seven rounds before them.
+- Averaging takes out most of the luck, but it also pulls everyone's scores together, so they're multiplied by 2.5. How much a round can change the leaderboard depends on how spread out its scores are (their standard deviation), and this gives round 8 twice round 7's and the final three times.
 - Bots are downloaded at 3pm on the day of each round.
 
 ---
@@ -377,9 +377,9 @@ Each week:
    **Round 8 and the final** average 100 games instead, played without watching, with the round's stack, blinds and bonus. Start straight after downloading, as it takes an hour or two:
    ```bash
    poker test 100 --snapshots ~/poker-round-8 --stack 1200 --blinds 2/4 --bonus 20 \
-     --results round-8.json --replays round-8-games
+     --multiply 2.5 --results round-8.json --replays round-8-games
    ```
-   For the final, use `--stack 1800 --blinds 3/6 --bonus 30`. `round-8.json` ranks everyone by their average score, and is recorded like any other round. It also says which game is most like the averages: the averaged winner wins it, and the averaged top five finish as close as they can to their places. Show it at code night with:
+   For the final, use `--stack 1800 --blinds 3/6 --bonus 30`. `round-8.json` ranks everyone by their average score, gives each the average times 2.5 as their score, and is recorded like any other round. It also says which game is most like the averages: the averaged winner wins it, and the averaged top five finish as close as they can to their places. Show it at code night with:
    ```bash
    poker replay round-8-games/game-037.json.gz --fullscreen
    ```
