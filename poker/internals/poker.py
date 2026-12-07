@@ -11,6 +11,7 @@ import multiprocessing
 import queue
 import random
 import secrets
+import shutil
 import sys
 import time
 from dataclasses import dataclass
@@ -511,6 +512,42 @@ def play_share(args: argparse.Namespace, worker: int, results: multiprocessing.Q
             sandbox.stop()
 
 
+def dashboard(args: argparse.Namespace, games: dict[int, dict[str, dict]], teams: dict[str, Team], leaderboard: list[dict], elapsed: float) -> str:
+    # What poker test shows in a terminal while it plays: how far it has got, everyone's averages so far, and the leaderboard
+    # from --leaderboard as it would be if the round ended now
+    columns, rows = shutil.get_terminal_size()
+    done = len(games)
+    left = elapsed / done * (args.matches - done)
+    width = max(10, min(50, columns - 50))
+    filled = round(width * done / args.matches)
+    lines = [f"{done:,} of {args.matches:,} matches  {'█' * filled}{'░' * (width - filled)}  {done / args.matches:.0%}  about {int(left // 3600)}h {int(left % 3600 // 60):02d}m left", ""]
+
+    names = list(next(iter(games.values())))
+    average = {name: sum(game[name]["score"] for game in games.values()) / done for name in names}
+    place = {name: sum(game[name]["place"] for game in games.values()) / done for name in names}
+    wins = {name: sum(game[name]["wins"] for game in games.values()) / done for name in names}
+    ranking = sorted(names, key=lambda name: (-average[name], place[name]))
+    shown = max(3, (rows - 10) // (2 if leaderboard else 1))
+    name_width = max(len(name) for name in names)
+    lines += ["This round so far", f"     {'AI':<{name_width}}  {'Average':>9}  {'Score':>9}  {'Won':>5}  {'Place':>5}"]
+    lines += [f"{rank:>3}. {name:<{name_width}}  {average[name]:>9,.0f}  {average[name] * args.multiply:>9,.0f}  {wins[name]:>5.0%}  {place[name]:>5.1f}" for rank, name in enumerate(ranking[:shown], start=1)]
+
+    if leaderboard:
+        # Each team gains this round's score from whichever of its repos is playing
+        playing = {teams[name].repo: round(average[name] * args.multiply) for name in names if name in teams}
+        gained = [sum(playing.get(repo, 0) for repo in team["repos"]) for team in leaderboard]
+        order = sorted(range(len(leaderboard)), key=lambda index: -(leaderboard[index]["score"] + gained[index]))
+        team_width = max(len(team["name"]) for team in leaderboard)
+        lines += ["", "The leaderboard if the round ended now", f"     {'Team':<{team_width}}  {'Total':>9}  {'This round':>10}  Change"]
+
+        for rank, index in enumerate(order[:shown], start=1):
+            team, change = leaderboard[index], index + 1 - rank  # The leaderboard file is in the order it is now
+            moved = f"▲{change}" if change > 0 else f"▼{-change}" if change < 0 else ""
+            lines.append(f"{rank:>3}. {team['name']:<{team_width}}  {team['score'] + gained[index]:>9,}  {gained[index]:>+10,}  {moved:<6}" + ("  ineligible" if team["ineligible"] else ""))
+
+    return "\n".join(line[:columns] for line in lines)
+
+
 def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]] | None, rules: Rules, teams: dict[str, Team]):
     # Plays many matches without watching, with the seats shuffled every match, and prints everyone's averages. --results
     # writes them for the website, as one round, and --replays keeps every match to show with poker replay. With --workers,
@@ -522,12 +559,21 @@ def play_matches(args: argparse.Namespace, ais: list[tuple[str, AI]] | None, rul
         Path(args.replays).mkdir(parents=True, exist_ok=True)
 
     started = time.monotonic()
+    leaderboard = json.loads(Path(args.leaderboard).read_text(encoding="utf-8"))["teams"] if args.leaderboard else []
+    drawn = 0.0  # When the dashboard was last drawn
 
     def played_one(number: int, result: dict[str, dict], winner: str):
+        nonlocal drawn
         games[number] = result  # All at once, so that stopping with Ctrl+C never counts part of a match
+        now = time.monotonic()
 
-        if args.results or args.replays:
-            left = (time.monotonic() - started) / len(games) * (args.matches - len(games))
+        if sys.stdout.isatty():
+            if now - drawn >= 1 or len(games) == args.matches:  # Redrawn at most once a second
+                drawn = now
+                print("\033[H\033[J" + dashboard(args, games, teams, leaderboard, now - started), flush=True)
+
+        elif args.results or args.replays:
+            left = (now - started) / len(games) * (args.matches - len(games))
             print(f"Match {number + 1} of {args.matches}: {winner} won" + (f", about {math.ceil(left / 60)} min left" if left else ""), flush=True)
 
     try:
@@ -736,6 +782,7 @@ def main(argv: list[str] | None = None):
     test_parser.add_argument("--results", metavar="FILE", help="write everyone's averages to this file, for the website's db/record-round.ts to record as one round")
     test_parser.add_argument("--replays", metavar="FOLDER", help="keep every match in this folder to show with poker replay, and say which is most like the averages")
     test_parser.add_argument("--workers", type=positive, default=1, metavar="N", help="play this many matches at once, each with its own copy of every bot, to use more of the computer")
+    test_parser.add_argument("--leaderboard", metavar="FILE", help="the website's leaderboard as it is now, to show in the terminal what this round would make it")
     test_parser.add_argument("--multiply", type=float, default=1.0, metavar="N", help="multiply everyone's average by this in --results, as the last two rounds do")
     test_parser.set_defaults(function=test)
 
